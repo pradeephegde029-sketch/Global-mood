@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TrailMap — Real-Time GPS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#f5f4f0;--surface:#fff;--surface2:#f0efe9;
+  --border:rgba(0,0,0,.08);--shadow:rgba(0,0,0,.12);
+  --text:#1a1a1a;--text2:#6b6b6b;--text3:#9a9a9a;
+  --accent:#1a73e8;--accent-bg:rgba(26,115,232,.1);
+  --green:#188038;--green-bg:rgba(24,128,56,.1);
+  --orange:#e37400;--orange-bg:rgba(227,116,0,.1);
+  --red:#d93025;
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text)}
+
+/* ── MAP ── */
+#map{position:fixed;inset:0;z-index:0}
+.leaflet-container{background:#d4e0c8!important}
+.leaflet-control-attribution,.leaflet-control-zoom{display:none!important}
+
+/* ── SEARCH BAR ── */
+#search-bar{position:fixed;top:0;left:0;right:0;z-index:300;padding:max(env(safe-area-inset-top),12px) 12px 0;pointer-events:none}
+#search-pill{background:var(--surface);border-radius:28px;box-shadow:0 2px 14px var(--shadow),0 0 0 1px var(--border);display:flex;align-items:center;height:52px;padding:0 6px 0 18px;gap:10px;pointer-events:all;transition:box-shadow .2s}
+#search-pill:focus-within{box-shadow:0 4px 20px rgba(26,115,232,.25),0 0 0 2px var(--accent)}
+#search-pill .si{font-size:17px;color:var(--text2);flex-shrink:0}
+#search-input{flex:1;border:none;outline:none;background:transparent;font-family:'DM Sans',sans-serif;font-size:15px;color:var(--text)}
+#search-input::placeholder{color:var(--text3)}
+#avatar-btn{width:40px;height:40px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,#4285f4,#34a853);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:#fff;flex-shrink:0;font-family:'DM Sans',sans-serif;transition:transform .15s}
+#avatar-btn:active{transform:scale(.9)}
+
+/* ── GPS STATUS CHIP ── */
+#gps-chip{position:fixed;z-index:300;top:calc(max(env(safe-area-inset-top),12px) + 60px);left:50%;transform:translateX(-50%);background:var(--surface);border-radius:20px;padding:6px 14px;box-shadow:0 1px 8px var(--shadow);display:flex;align-items:center;gap:7px;font-size:12px;font-weight:500;color:var(--text2);white-space:nowrap;pointer-events:none;transition:opacity .5s}
+#gps-chip.hide{opacity:0}
+.gc-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--green);animation:gpspulse 2s ease-in-out infinite}
+.gc-dot.warn{background:var(--orange);animation:none}
+.gc-dot.err{background:var(--red);animation:none}
+@keyframes gpspulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+
+/* ── NAV INSTRUCTION BAR ── */
+#nav-bar{position:fixed;z-index:300;top:calc(max(env(safe-area-inset-top),12px) + 60px);left:12px;right:12px;background:var(--accent);color:#fff;border-radius:16px;padding:12px 14px;display:none;align-items:center;gap:12px;box-shadow:0 4px 16px rgba(26,115,232,.35)}
+#nav-bar.show{display:flex}
+#nav-icon{font-size:26px;flex-shrink:0}
+#nav-iw{flex:1}
+#nav-inst{font-size:15px;font-weight:600;line-height:1.2}
+#nav-rem{font-size:11px;opacity:.8;margin-top:2px;font-family:'DM Mono',monospace}
+#nav-end{background:rgba(255,255,255,.2);border:none;border-radius:8px;padding:6px 12px;color:#fff;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0}
+
+/* ── RIGHT CONTROLS ── */
+#rctrl{position:fixed;right:12px;bottom:230px;z-index:300;display:flex;flex-direction:column;gap:8px}
+.cbtn{width:44px;height:44px;background:var(--surface);border:none;border-radius:12px;box-shadow:0 1px 8px var(--shadow),0 0 0 1px var(--border);display:flex;align-items:center;justify-content:center;font-size:19px;cursor:pointer;transition:all .15s;color:var(--text)}
+.cbtn:active{transform:scale(.9)}
+.cbtn.on{background:var(--accent);color:#fff}
+
+/* ── LOCATE FAB ── */
+#locate-fab{position:fixed;right:12px;bottom:172px;z-index:300;width:48px;height:48px;background:var(--surface);border:none;border-radius:50%;box-shadow:0 2px 12px var(--shadow),0 0 0 1px var(--border);display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;transition:all .2s}
+#locate-fab:active{transform:scale(.9)}
+#locate-fab.on{background:var(--accent)}
+
+/* ── SPEED HUD ── */
+#hud{position:fixed;left:12px;bottom:172px;z-index:300;background:var(--surface);border-radius:16px;box-shadow:0 1px 8px var(--shadow),0 0 0 1px var(--border);padding:12px 16px;min-width:112px;display:none}
+#hud.show{display:block}
+.hspd{font-family:'DM Mono',monospace;font-size:34px;font-weight:500;color:var(--text);line-height:1;letter-spacing:-1px}
+.hunit{font-size:10px;font-weight:600;color:var(--text3);letter-spacing:1.5px;text-transform:uppercase;margin-top:2px}
+.hsep{height:1px;background:var(--border);margin:9px 0}
+.hrow{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
+.hlbl{font-size:10px;color:var(--text3)}
+.hval{font-family:'DM Mono',monospace;font-size:12px;color:var(--text);font-weight:500}
+
+/* ── BOTTOM SHEET ── */
+#sheet{position:fixed;bottom:0;left:0;right:0;z-index:300;background:var(--surface);border-radius:20px 20px 0 0;box-shadow:0 -2px 20px var(--shadow);padding-bottom:max(env(safe-area-inset-bottom),8px)}
+.handle{width:36px;height:4px;border-radius:2px;background:rgba(0,0,0,.1);margin:10px auto 0}
+#tabs{display:flex;padding:8px 8px 0;gap:4px}
+.tab{flex:1;height:42px;background:transparent;border:none;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;transition:background .15s;color:var(--text3);font-family:'DM Sans',sans-serif;font-size:10px;font-weight:500}
+.tab .ti{font-size:17px}
+.tab.active{color:var(--accent);background:var(--accent-bg)}
+#sbody{padding:0 16px 4px;max-height:230px;overflow-y:auto}
+#sbody::-webkit-scrollbar{display:none}
+
+/* Navigate tab */
+.nav-inputs{display:flex;align-items:center;gap:10px;padding:12px 0 8px}
+.istack{flex:1;display:flex;flex-direction:column;gap:6px}
+.irow{display:flex;align-items:center;gap:10px;background:var(--surface2);border-radius:12px;padding:0 14px;height:42px}
+.idot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.idot.o{background:var(--green)}
+.idot.d{background:var(--red)}
+.ifield{flex:1;border:none;outline:none;background:transparent;font-family:'DM Sans',sans-serif;font-size:14px;color:var(--text)}
+.ifield::placeholder{color:var(--text3)}
+.swapbtn{width:36px;height:36px;border:none;border-radius:50%;background:var(--surface2);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;transition:transform .3s}
+.swapbtn:active{transform:rotate(180deg)}
+.gobtn{width:100%;height:46px;background:var(--accent);color:#fff;border:none;border-radius:12px;font-family:'DM Sans',sans-serif;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:all .15s;letter-spacing:.2px}
+.gobtn:active{background:#1557b0;transform:scale(.98)}
+
+/* Saved / History rows */
+.prow{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--border)}
+.prow:last-child{border-bottom:none}
+.pic{width:40px;height:40px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.pinf{flex:1}
+.pname{font-size:14px;font-weight:500}
+.psub{font-size:12px;color:var(--text3);margin-top:1px}
+.pdist{font-family:'DM Mono',monospace;font-size:12px;color:var(--accent);font-weight:500;flex-shrink:0}
+
+.trow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
+.trow:last-child{border-bottom:none}
+.tic{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
+.tic.w{background:var(--green-bg)}
+.tic.d{background:var(--orange-bg)}
+.tinf{flex:1}
+.twhen{font-size:11px;color:var(--text3)}
+.tdest{font-size:13px;font-weight:500;margin-top:1px}
+.tmeta{display:flex;gap:10px;margin-top:3px}
+.tstat{font-family:'DM Mono',monospace;font-size:11px;color:var(--text2)}
+.empty{padding:20px 0;text-align:center;color:var(--text3);font-size:14px}
+
+/* ── DEST PIN ── */
+.pin-wrap{text-align:center}
+.pin-emoji{font-size:30px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.3));animation:pdrop .4s cubic-bezier(.34,1.56,.64,1)}
+@keyframes pdrop{from{transform:translateY(-18px) scale(.8);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+
+/* ── GPS DOT ── */
+.gdot-wrap{position:relative;width:22px;height:22px}
+.gdot{width:22px;height:22px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 2px 8px rgba(26,115,232,.55);position:relative;z-index:2}
+.ghdg{position:absolute;top:-14px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:10px solid #1a73e8;filter:drop-shadow(0 1px 2px rgba(0,0,0,.2))}
+
+/* ── TOAST ── */
+#toast{position:fixed;bottom:180px;left:50%;transform:translateX(-50%);z-index:500;background:rgba(28,28,28,.92);color:#fff;border-radius:22px;padding:10px 20px;font-size:13px;font-weight:500;backdrop-filter:blur(8px);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .25s}
+#toast.show{opacity:1}
+
+/* Route popup */
+.leaflet-popup-content-wrapper{border-radius:12px!important;box-shadow:0 2px 12px var(--shadow)!important;border:1px solid var(--border)!important}
+.leaflet-popup-tip-container{display:none!important}
+.rpt{font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;color:var(--text)}
+.rps{font-family:'DM Sans',sans-serif;font-size:11px;color:var(--text2);margin-top:2px}
+
+/* ── LOCATION DENIED CARD ── */
+#location-denied-card{position:fixed;inset:0;z-index:800;background:rgba(245,244,240,.97);display:none;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;gap:12px}
+#location-denied-card.show{display:flex}
+.ldc-icon{font-size:52px}
+.ldc-title{font-size:20px;font-weight:600;color:var(--text)}
+.ldc-reason{font-size:13px;color:var(--red);font-weight:500}
+.ldc-body{font-size:14px;color:var(--text2);line-height:1.6;max-width:300px}
+.ldc-btn{background:var(--accent);color:#fff;border:none;border-radius:12px;padding:13px 28px;font-family:'DM Sans',sans-serif;font-size:15px;font-weight:600;cursor:pointer;margin-top:4px;box-shadow:0 4px 14px rgba(26,115,232,.3)}
+.ldc-steps{font-size:12px;color:var(--text3);line-height:1.7;max-width:300px;background:var(--surface2);border-radius:10px;padding:12px 14px;text-align:left}
+</style>
+</head>
+<body>
+
+<!-- MAP -->
+<div id="map"></div>
+
+<!-- SEARCH -->
+<div id="search-bar">
+  <div id="search-pill">
+    <span class="si">🔍</span>
+    <input id="search-input" type="text" placeholder="Search any place…" autocomplete="off" autocorrect="off" spellcheck="false">
+    <button id="avatar-btn">T</button>
+  </div>
+</div>
+
+<!-- GPS CHIP -->
+<div id="gps-chip"><div class="gc-dot warn" id="gc-dot"></div><span id="gc-txt">Starting…</span></div>
+
+<!-- LOCATION DENIED CARD -->
+<div id="location-denied-card">
+  <div class="ldc-icon">📍</div>
+  <div class="ldc-title">Location Required</div>
+  <div class="ldc-reason"></div>
+  <div class="ldc-body">TrailMap needs your real GPS location to work. Please enable location access in your browser settings, then reload the page.</div>
+  <button class="ldc-btn" onclick="location.reload()">🔄 Try Again</button>
+  <div class="ldc-steps">
+    <b>How to enable:</b><br>
+    Chrome: tap 🔒 in address bar → Site settings → Location → Allow<br>
+    Safari: Settings → Safari → Location → Allow
+  </div>
+</div>
+
+<!-- NAV BAR -->
+<div id="nav-bar">
+  <div id="nav-icon">⬆️</div>
+  <div id="nav-iw"><div id="nav-inst">Follow the route</div><div id="nav-rem">—</div></div>
+  <button id="nav-end">✕ End</button>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hspd" id="hspd">0</div>
+  <div class="hunit">km / h</div>
+  <div class="hsep"></div>
+  <div class="hrow"><span class="hlbl">Heading</span><span class="hval" id="hhdg">—</span></div>
+  <div class="hrow"><span class="hlbl">Accuracy</span><span class="hval" id="hacc">—</span></div>
+  <div class="hrow"><span class="hlbl">Altitude</span><span class="hval" id="halt">—</span></div>
+</div>
+
+<!-- RIGHT CONTROLS -->
+<div id="rctrl">
+  <button class="cbtn" id="zi">+</button>
+  <button class="cbtn" id="zo">−</button>
+  <button class="cbtn" id="layer-btn">🛰</button>
+  <button class="cbtn" id="hud-btn">⚡</button>
+</div>
+
+<!-- LOCATE FAB -->
+<button id="locate-fab">📍</button>
+
+<!-- BOTTOM SHEET -->
+<div id="sheet">
+  <div class="handle"></div>
+  <div id="tabs">
+    <button class="tab active" data-t="navigate"><span class="ti">🧭</span>Navigate</button>
+    <button class="tab" data-t="places"><span class="ti">⭐</span>Saved</button>
+    <button class="tab" data-t="history"><span class="ti">🕐</span>History</button>
+  </div>
+  <div id="sbody">
+
+    <div id="tc-navigate">
+      <div class="nav-inputs">
+        <div class="istack">
+          <div class="irow"><div class="idot o"></div><input class="ifield" id="origin-inp" placeholder="Your location" readonly></div>
+          <div class="irow"><div class="idot d"></div><input class="ifield" id="dest-inp" placeholder="Where to? (or tap map)"></div>
+        </div>
+        <button class="swapbtn">⇅</button>
+      </div>
+      <button class="gobtn" id="go-btn"><span>🧭</span>Get Directions</button>
+    </div>
+
+    <div id="tc-places" style="display:none">
+      <div class="prow"><div class="pic">🏠</div><div class="pinf"><div class="pname">Home</div><div class="psub">Add home address</div></div><span class="pdist">—</span></div>
+      <div class="prow"><div class="pic">💼</div><div class="pinf"><div class="pname">Work</div><div class="psub">Add work address</div></div><span class="pdist">—</span></div>
+      <div class="prow"><div class="pic">☕</div><div class="pinf"><div class="pname">Favourite Café</div><div class="psub">Saved place</div></div><span class="pdist">—</span></div>
+      <div class="prow"><div class="pic">🏋️</div><div class="pinf"><div class="pname">Gym</div><div class="psub">Saved place</div></div><span class="pdist">—</span></div>
+    </div>
+
+    <div id="tc-history" style="display:none">
+      <div id="hist-list"><div class="empty">Trip history appears here as you navigate.</div></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+// ════════════════════════════════
+// STATE
+// ════════════════════════════════
+let map, baseTile, satTile;
+let gMarker = null, accCircle = null;
+let routeLine = null, routeOutline = null, destPin = null;
+let pos = null;            // live position object
+let headingEased = null;
+let isSat = false, isFollow = false, isNav = false;
+let navDest = null;
+let tripHistory = JSON.parse(localStorage.getItem('tm_hist') || '[]');
+let toastTimer = null;
+let chipTimer = null;
+
+// ════════════════════════════════
+// MAP INIT — always called with real coordinates
+// ════════════════════════════════
+function initMap(lat, lng, zoom) {
+  if (map) return; // already initialised
+
+  map = L.map('map', { zoomControl:false, attributionControl:false })
+         .setView([lat, lng], zoom || 15);
+
+  baseTile = L.tileLayer(
+    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    { maxZoom:19, subdomains:'abcd' }
+  ).addTo(map);
+
+  satTile = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom:19 }
+  );
+
+  map.on('click', onMapTap);
+  document.getElementById('zi').onclick = () => map.zoomIn();
+  document.getElementById('zo').onclick = () => map.zoomOut();
+}
+
+// ════════════════════════════════
+// GPS MARKER
+// ════════════════════════════════
+function makeGPSIcon(hdg) {
+  const hasH = hdg !== null && !isNaN(hdg);
+  const el = document.createElement('div');
+  el.className = 'gdot-wrap';
+  el.innerHTML = (hasH ? `<div class="ghdg" style="top:-14px;left:50%;transform:translateX(-50%) rotate(${hdg}deg)"></div>` : '')
+               + `<div class="gdot"></div>`;
+  return L.divIcon({ html:el, className:'', iconSize:[22,22], iconAnchor:[11,11] });
+}
+
+function placeGPS(lat, lng, acc, hdg) {
+  const icon = makeGPSIcon(hdg);
+  if (!gMarker) {
+    gMarker = L.marker([lat,lng], { icon, zIndexOffset:1000 }).addTo(map);
+  } else {
+    gMarker.setLatLng([lat,lng]);
+    gMarker.setIcon(icon);
+  }
+  const r = Math.min(acc||50, 300);
+  if (!accCircle) {
+    accCircle = L.circle([lat,lng], { radius:r, color:'#1a73e8', fillColor:'#1a73e8', fillOpacity:.08, weight:1, opacity:.25 }).addTo(map);
+  } else {
+    accCircle.setLatLng([lat,lng]);
+    accCircle.setRadius(r);
+  }
+}
+
+// ════════════════════════════════
+// REAL GPS
+// ════════════════════════════════
+function startRealGPS() {
+  setChip('warn', 'Acquiring GPS signal…');
+
+  navigator.geolocation.watchPosition(
+    function onFix(p) {
+      const { latitude:lat, longitude:lng, speed, heading, accuracy, altitude } = p.coords;
+
+      if (heading !== null && !isNaN(heading)) {
+        headingEased = headingEased === null ? heading
+          : headingEased + 0.35 * angleDelta(heading, headingEased);
+      }
+      pos = { lat, lng, speed, heading, accuracy, altitude };
+
+      // Init map on very first fix
+      if (!map) initMap(lat, lng, 16);
+
+      placeGPS(lat, lng, accuracy, headingEased);
+      setChip('ok', `±${Math.round(accuracy)}m accuracy`);
+      hideChipSoon();
+
+      document.getElementById('origin-inp').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      updateHUD(speed, headingEased, accuracy, altitude);
+      if (isFollow) map.panTo([lat,lng], { animate:true, duration:.5 });
+      if (isNav && navDest) navUpdate(lat, lng);
+    },
+    function onErr(e) {
+      // GPS denied or unavailable → fall back to demo
+      startDemoMode(e.code === 1 ? 'Location denied' : 'GPS unavailable');
+    },
+    { enableHighAccuracy:true, timeout:10000, maximumAge:0 }
+  );
+}
+
+// ════════════════════════════════
+// GPS DENIED SCREEN
+// ════════════════════════════════
+function showLocationDenied(reason) {
+  // Init a blank map centered on world so the page isn't broken
+  if (!map) {
+    map = L.map('map', { zoomControl:false, attributionControl:false }).setView([20, 0], 2);
+    baseTile = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      { maxZoom:19, subdomains:'abcd' }
+    ).addTo(map);
+    map.on('click', onMapTap);
+    document.getElementById('zi').onclick = () => map.zoomIn();
+    document.getElementById('zo').onclick = () => map.zoomOut();
+  }
+
+  // Show a persistent card over the bottom sheet area
+  const card = document.getElementById('location-denied-card');
+  card.querySelector('.ldc-reason').textContent = reason === 'denied'
+    ? 'Location access was denied.'
+    : 'Could not get GPS signal.';
+  card.classList.add('show');
+  setChip('err', reason === 'denied' ? 'Location denied' : 'GPS unavailable');
+  showChip();
+}
+
+// ════════════════════════════════
+// BOOT — real GPS only
+// ════════════════════════════════
+window.addEventListener('load', () => {
+  renderHistory();
+
+  if (!navigator.geolocation) {
+    showLocationDenied('unavailable');
+    return;
+  }
+
+  setChip('warn', 'Acquiring GPS…');
+  showChip();
+
+  navigator.geolocation.getCurrentPosition(
+    function(p) {
+      const { latitude:lat, longitude:lng, accuracy } = p.coords;
+      initMap(lat, lng, 16);
+      pos = { lat, lng, speed:0, heading:null, accuracy, altitude:null };
+      placeGPS(lat, lng, accuracy, null);
+      setChip('ok', `±${Math.round(accuracy)}m accuracy`);
+      hideChipSoon();
+      document.getElementById('origin-inp').value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      startRealGPS();
+    },
+    function(err) {
+      showLocationDenied(err.code === 1 ? 'denied' : 'unavailable');
+    },
+    { enableHighAccuracy:true, timeout:12000, maximumAge:0 }
+  );
+});
+
+// ════════════════════════════════
+// HUD
+// ════════════════════════════════
+function updateHUD(speed, hdg, acc, alt) {
+  const kmh = (speed !== null && !isNaN(speed)) ? Math.round(speed * 3.6) : 0;
+  document.getElementById('hspd').textContent = kmh;
+  document.getElementById('hhdg').textContent = (hdg !== null && !isNaN(hdg)) ? brngLabel(hdg) : '—';
+  document.getElementById('hacc').textContent = acc ? `±${Math.round(acc)}m` : '—';
+  document.getElementById('halt').textContent = (alt !== null && !isNaN(alt)) ? `${Math.round(alt)}m` : '—';
+}
+function brngLabel(d) {
+  const n = ['N','NE','E','SE','S','SW','W','NW'];
+  return n[Math.round(d/45)%8] + ` ${Math.round(d)}°`;
+}
+function angleDelta(a, b) { return ((a - b + 540) % 360) - 180; }
+
+// ════════════════════════════════
+// CHIP HELPERS
+// ════════════════════════════════
+function setChip(state, txt) {
+  const dot = document.getElementById('gc-dot');
+  document.getElementById('gc-txt').textContent = txt;
+  dot.className = 'gc-dot' + (state==='ok' ? '' : state==='warn' ? ' warn' : ' err');
+}
+function showChip() { document.getElementById('gps-chip').classList.remove('hide'); }
+function hideChipSoon() {
+  showChip();
+  clearTimeout(chipTimer);
+  chipTimer = setTimeout(() => document.getElementById('gps-chip').classList.add('hide'), 4000);
+}
+
+// ════════════════════════════════
+// MAP TAP → SET DESTINATION
+// ════════════════════════════════
+function onMapTap(e) {
+  setDest(e.latlng.lat, e.latlng.lng, `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`);
+}
+
+function setDest(lat, lng, label) {
+  navDest = { lat, lng };
+  document.getElementById('dest-inp').value = label;
+  if (destPin) map.removeLayer(destPin);
+  const el = document.createElement('div');
+  el.className = 'pin-wrap';
+  el.innerHTML = `<span class="pin-emoji">📍</span>`;
+  destPin = L.marker([lat,lng], {
+    icon: L.divIcon({ html:el, className:'', iconSize:[30,38], iconAnchor:[15,38] })
+  }).addTo(map);
+  toast('📍 Destination set — tap Get Directions');
+}
+
+// ════════════════════════════════
+// GET DIRECTIONS
+// ════════════════════════════════
+async function getDirections() {
+  if (!pos)     { toast('⚠ Location not ready yet'); return; }
+  if (!navDest) { toast('⚠ Tap the map to pick a destination first'); return; }
+
+  const { lat:oLat, lng:oLng } = pos;
+  const { lat:dLat, lng:dLng } = navDest;
+  toast('🔍 Calculating route…');
+
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${oLng},${oLat};${dLng},${dLat}?overview=full&geometries=geojson`;
+    const r = await fetch(url);
+    const d = await r.json();
+    if (d.routes && d.routes[0]) {
+      const route = d.routes[0];
+      const pts = route.geometry.coordinates.map(([ln,lt]) => [lt,ln]);
+      drawRoute(pts, route.distance, route.duration);
+      beginNav(route.distance);
+      return;
+    }
+  } catch(_) {}
+
+  // Straight-line fallback
+  const dist = haversine(oLat, oLng, dLat, dLng);
+  drawRoute([[oLat,oLng],[dLat,dLng]], dist, dist/8);
+  beginNav(dist);
+}
+
+function drawRoute(pts, dist, dur) {
+  if (routeOutline) map.removeLayer(routeOutline);
+  if (routeLine)    map.removeLayer(routeLine);
+  routeOutline = L.polyline(pts, { color:'rgba(255,255,255,.55)', weight:12, lineCap:'round', lineJoin:'round' }).addTo(map);
+  routeLine    = L.polyline(pts, { color:'#1a73e8', weight:6, opacity:.88, lineCap:'round', lineJoin:'round' }).addTo(map);
+  map.fitBounds(routeLine.getBounds(), { padding:[70,70] });
+  const mid = pts[Math.floor(pts.length/2)];
+  L.popup({ closeButton:false })
+   .setLatLng(mid)
+   .setContent(`<div class="rpt">📏 ${fmtDist(dist)}</div><div class="rps">~${fmtDur(dur)}</div>`)
+   .openOn(map);
+  setTimeout(() => map.closePopup(), 4000);
+}
+
+function beginNav(dist) {
+  isNav = true; isFollow = true;
+  document.getElementById('locate-fab').classList.add('on');
+  document.getElementById('nav-bar').classList.add('show');
+  document.getElementById('nav-inst').textContent = 'Follow the blue route';
+  document.getElementById('nav-rem').textContent = `${fmtDist(dist)} remaining`;
+  addHistory(dist);
+  toast('🧭 Navigation started');
+}
+
+function navUpdate(lat, lng) {
+  const rem = haversine(lat, lng, navDest.lat, navDest.lng);
+  document.getElementById('nav-rem').textContent = `${fmtDist(rem)} remaining`;
+  const b = getBearing(lat, lng, navDest.lat, navDest.lng);
+  const ico  = ['⬆️','↗️','➡️','↘️','⬇️','↙️','⬅️','↖️'];
+  const dirs = ['North','NE','East','SE','South','SW','West','NW'];
+  const i = Math.round(b/45) % 8;
+  document.getElementById('nav-icon').textContent = ico[i];
+  document.getElementById('nav-inst').textContent = `Head ${dirs[i]}`;
+  if (rem < 25) { toast('🎉 You have arrived!'); endNav(); }
+}
+
+function endNav() {
+  isNav = false; isFollow = false;
+  document.getElementById('nav-bar').classList.remove('show');
+  document.getElementById('locate-fab').classList.remove('on');
+  if (routeLine)   { map.removeLayer(routeLine);   routeLine = null; }
+  if (routeOutline){ map.removeLayer(routeOutline); routeOutline = null; }
+  if (destPin)     { map.removeLayer(destPin);      destPin = null; }
+  navDest = null;
+  document.getElementById('dest-inp').value = '';
+}
+document.getElementById('nav-end').onclick = () => { endNav(); toast('Navigation ended'); };
+
+// ════════════════════════════════
+// HISTORY
+// ════════════════════════════════
+function addHistory(dist) {
+  tripHistory.unshift({
+    when: new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}),
+    dest: document.getElementById('dest-inp').value || 'Destination',
+    dist, dur: Math.round(dist/8),
+    type: dist < 1500 ? 'w' : 'd'
+  });
+  if (tripHistory.length > 30) tripHistory.pop();
+  localStorage.setItem('tm_hist', JSON.stringify(tripHistory));
+  renderHistory();
+}
+function renderHistory() {
+  const el = document.getElementById('hist-list');
+  if (!tripHistory.length) { el.innerHTML='<div class="empty">Trip history appears here as you navigate.</div>'; return; }
+  el.innerHTML = tripHistory.map(t=>`
+    <div class="trow">
+      <div class="tic ${t.type}">${t.type==='w'?'🚶':'🚗'}</div>
+      <div class="tinf">
+        <div class="twhen">${t.when}</div>
+        <div class="tdest">${t.dest}</div>
+        <div class="tmeta"><span class="tstat">📏 ${fmtDist(t.dist)}</span><span class="tstat">⏱ ${fmtDur(t.dur)}</span></div>
+      </div>
+    </div>`).join('');
+}
+
+// ════════════════════════════════
+// SEARCH
+// ════════════════════════════════
+async function geocode(q) {
+  if (!q.trim()) return;
+  toast('🔍 Searching…');
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`,{headers:{'Accept-Language':'en'}});
+    const d = await r.json();
+    if (d.length) {
+      const { lat, lon, display_name } = d[0];
+      const label = display_name.split(',').slice(0,2).join(',');
+      setDest(parseFloat(lat), parseFloat(lon), label);
+      document.getElementById('dest-inp').value = label;
+      if (!map) initMap(parseFloat(lat), parseFloat(lon), 14);
+      else map.setView([parseFloat(lat), parseFloat(lon)], 14, { animate:true, duration:1.2 });
+    } else toast('No results found');
+  } catch(_) { toast('Search failed — tap map instead'); }
+}
+document.getElementById('search-input').addEventListener('keydown', e => {
+  if (e.key!=='Enter') return;
+  e.target.blur(); geocode(e.target.value); e.target.value='';
+});
+document.getElementById('dest-inp').addEventListener('keydown', e => {
+  if (e.key!=='Enter') return;
+  e.target.blur(); geocode(e.target.value);
+});
+
+// ════════════════════════════════
+// CONTROLS
+// ════════════════════════════════
+document.getElementById('go-btn').onclick = getDirections;
+
+document.getElementById('locate-fab').onclick = function() {
+  isFollow = !isFollow;
+  this.classList.toggle('on', isFollow);
+  if (isFollow && pos) {
+    map.setView([pos.lat, pos.lng], 16, { animate:true, duration:.8 });
+    toast('📍 Following your location');
+  } else toast('📍 Free scroll mode');
+};
+
+document.getElementById('layer-btn').onclick = function() {
+  isSat = !isSat;
+  if (isSat) { map.removeLayer(baseTile); satTile.addTo(map); this.textContent='🗺'; toast('🛰 Satellite view'); }
+  else       { map.removeLayer(satTile); baseTile.addTo(map); this.textContent='🛰'; toast('🗺 Map view'); }
+};
+
+document.getElementById('hud-btn').onclick = function() {
+  document.getElementById('hud').classList.toggle('show');
+  this.classList.toggle('on', document.getElementById('hud').classList.contains('show'));
+  toast(document.getElementById('hud').classList.contains('show') ? '⚡ HUD on' : 'HUD off');
+};
+
+// ════════════════════════════════
+// TABS
+// ════════════════════════════════
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.onclick = function() {
+    document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+    this.classList.add('active');
+    ['navigate','places','history'].forEach(id=>document.getElementById('tc-'+id).style.display='none');
+    document.getElementById('tc-'+this.dataset.t).style.display='block';
+  };
+});
+
+// ════════════════════════════════
+// UTILS
+// ════════════════════════════════
+function haversine(lt1,ln1,lt2,ln2){const R=6371000,dL=(lt2-lt1)*Math.PI/180,dN=(ln2-ln1)*Math.PI/180,a=Math.sin(dL/2)**2+Math.cos(lt1*Math.PI/180)*Math.cos(lt2*Math.PI/180)*Math.sin(dN/2)**2;return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))}
+function getBearing(lt1,ln1,lt2,ln2){const dL=(ln2-ln1)*Math.PI/180,y=Math.sin(dL)*Math.cos(lt2*Math.PI/180),x=Math.cos(lt1*Math.PI/180)*Math.sin(lt2*Math.PI/180)-Math.sin(lt1*Math.PI/180)*Math.cos(lt2*Math.PI/180)*Math.cos(dL);return((Math.atan2(y,x)*180/Math.PI)+360)%360}
+function fmtDist(m){return m<1000?`${Math.round(m)}m`:`${(m/1000).toFixed(1)}km`}
+function fmtDur(s){const m=Math.round(s/60);return m<60?`${m} min`:`${Math.floor(m/60)}h ${m%60}m`}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('show'), 2800);
+}
+</script>
+</body>
+</html>
